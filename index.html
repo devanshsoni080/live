@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <base target="_top">
+  <base target="_self">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -52,64 +52,110 @@
     <div><label class="form-label">Activation Token</label><textarea id="newToken" class="form-control token" rows="3" readonly></textarea></div>
   </div><div class="modal-footer"><button class="btn btn-outline-secondary" onclick="copyCredentials()">Copy ID + Token</button><button class="btn btn-primary" data-bs-dismiss="modal">Done</button></div>
 </div></div></div>
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-let sessionToken="", map=null, markers={};
+const API_URL = "https://script.google.com/macros/s/AKfycbzrYJD-jks2757BMq-B22f1WI2rBfNDCHuOgDQPtOw7HE2nHqOrNyWSpjyZfubqeNKDrA/exec";
+let sessionToken = "", map = null, markers = {}, refreshTimer = null;
+
+// All dashboard API calls use jQuery AJAX POST (form-urlencoded, no JSON preflight).
+function api(action, payload) {
+  return $.ajax({
+    url: API_URL,
+    method: "POST",
+    data: { action: action, payload: JSON.stringify(payload || {}) },
+    dataType: "json",
+    timeout: 30000
+  });
+}
+function apiError(xhr, status) {
+  if (status === "timeout") return "API request timed out. Please try again.";
+  if (xhr && xhr.responseJSON && xhr.responseJSON.error) return xhr.responseJSON.error;
+  return "API response नहीं मिला। अगर Browser Console में CORS error दिखे, तो Vercel Serverless Proxy जरूरी होगा.";
+}
 function login(){
-  const username=document.getElementById('adminUsername').value.trim();
-  const password=document.getElementById('adminPassword').value;
-  const error=document.getElementById('loginError');
-  error.textContent='Checking login...';
-  google.script.run.withSuccessHandler(result=>{
-    if(!result || !result.ok){error.textContent=(result&&result.message)||'Login failed';return;}
-    sessionToken=result.token;
-    document.getElementById('loginCard').classList.add('d-none');
-    document.getElementById('dashboard').classList.remove('d-none');
-    initMap();refresh();setInterval(refresh,15000);
-  }).withFailureHandler(e=>error.textContent=e.message).developerLogin(username,password);
+  const username = $('#adminUsername').val().trim();
+  const password = $('#adminPassword').val();
+  const $btn = $('#loginCard button');
+  $('#loginError').removeClass('text-danger text-success').addClass('text-muted').text('Checking login...');
+  $btn.prop('disabled', true).text('Please wait...');
+  api('login', {username, password})
+    .done(function(result){
+      if (!result || !result.ok || !result.token) {
+        $('#loginError').removeClass('text-muted').addClass('text-danger').text((result && result.message) || 'Invalid username or password');
+        return;
+      }
+      sessionToken = result.token;
+      $('#adminPassword').val('');
+      $('#loginCard').addClass('d-none');
+      $('#dashboard').removeClass('d-none');
+      initMap(); refresh();
+      if (refreshTimer) clearInterval(refreshTimer);
+      refreshTimer = setInterval(refresh, 15000);
+    })
+    .fail(function(xhr, status){
+      $('#loginError').removeClass('text-muted').addClass('text-danger').text(apiError(xhr, status));
+    })
+    .always(function(){ $btn.prop('disabled', false).text('Open Dashboard'); });
 }
 function initMap(){
-  map=L.map('map').setView([26.9124,75.7873],11);
+  if (map) return;
+  map = L.map('map').setView([26.9124,75.7873],11);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
   setTimeout(()=>map.invalidateSize(),300);
 }
 function refresh(){
-  google.script.run.withSuccessHandler(rows=>{
-    document.getElementById('totalEmployees').textContent=rows.length;
-    document.getElementById('activeEmployees').textContent=rows.filter(x=>x.command==='START').length;
-    const body=document.getElementById('employeeRows');body.innerHTML='';
-    rows.forEach(x=>{
-      const tr=document.createElement('tr');
-      const coords=(x.lat!==''&&x.lng!=='');
-      tr.innerHTML=`<td><b>${esc(x.name)}</b><div class="small muted">${esc(x.id)}</div></td>
-        <td><span class="badge ${x.command==='START'?'text-bg-success':'text-bg-secondary'}">${esc(x.command)}</span></td>
-        <td class="small">${x.lastSeen?new Date(x.lastSeen).toLocaleString():'Never'}</td>
-        <td>${coords?Number(x.lat).toFixed(6):'—'}</td><td>${coords?Number(x.lng).toFixed(6):'—'}</td>
-        <td>${coords?esc(x.accuracy)+' m':'—'}</td>
-        <td>${coords?`<a target="_blank" href="${esc(x.mapsUrl)}">Open Map</a>`:'—'}</td>
-        <td><div class="btn-group btn-group-sm"><button class="btn btn-outline-success" onclick="command('${esc(x.id)}','START')">Start</button><button class="btn btn-outline-danger" onclick="command('${esc(x.id)}','STOP')">Stop</button></div></td>`;
-      body.appendChild(tr);
-      if(coords){
-        const ll=[Number(x.lat),Number(x.lng)];
-        if(markers[x.id]) markers[x.id].setLatLng(ll);
-        else markers[x.id]=L.marker(ll).addTo(map).bindPopup(esc(x.name)+' ('+esc(x.id)+')');
-      }
-    });
-  }).withFailureHandler(e=>alert(e.message)).adminGetDashboard(sessionToken);
+  if (!sessionToken) return;
+  api('dashboard', {sessionToken})
+    .done(function(result){
+      if (!result || !result.ok) { alert((result && result.error) || 'Unable to load dashboard'); return; }
+      const rows = result.employees || [];
+      $('#totalEmployees').text(rows.length);
+      $('#activeEmployees').text(rows.filter(x=>x.command==='START').length);
+      const $body = $('#employeeRows').empty();
+      const seen = {};
+      rows.forEach(function(x){
+        const coords = x.lat !== '' && x.lng !== '' && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lng));
+        const mapLink = coords ? `<a target="_blank" rel="noopener" href="${esc(x.mapsUrl)}">Open Map</a>` : '—';
+        const tr = `<tr>
+          <td><b>${esc(x.name)}</b><div class="small muted">${esc(x.id)}</div></td>
+          <td><span class="badge ${x.command==='START'?'text-bg-success':'text-bg-secondary'}">${esc(x.command)}</span></td>
+          <td class="small">${x.lastSeen?new Date(x.lastSeen).toLocaleString():'Never'}</td>
+          <td>${coords?Number(x.lat).toFixed(6):'—'}</td><td>${coords?Number(x.lng).toFixed(6):'—'}</td>
+          <td>${coords?esc(x.accuracy)+' m':'—'}</td><td>${mapLink}</td>
+          <td><div class="btn-group btn-group-sm"><button class="btn btn-outline-success" onclick="command('${esc(x.id)}','START')">Start</button><button class="btn btn-outline-danger" onclick="command('${esc(x.id)}','STOP')">Stop</button></div></td>
+        </tr>`;
+        $body.append(tr);
+        if (coords) {
+          seen[x.id] = true; const ll=[Number(x.lat),Number(x.lng)];
+          if(markers[x.id]) markers[x.id].setLatLng(ll);
+          else markers[x.id]=L.marker(ll).addTo(map).bindPopup(esc(x.name)+' ('+esc(x.id)+')');
+        }
+      });
+      Object.keys(markers).forEach(id=>{ if(!seen[id]){ map.removeLayer(markers[id]); delete markers[id]; } });
+      if (!rows.length) $body.html('<tr><td colspan="8" class="text-center muted">No employees found.</td></tr>');
+      setTimeout(()=>map && map.invalidateSize(),100);
+    })
+    .fail(function(xhr,status){ $('#employeeRows').html(`<tr><td colspan="8" class="text-danger">${esc(apiError(xhr,status))}</td></tr>`); });
 }
-function command(id,cmd){
-  google.script.run.withSuccessHandler(()=>refresh()).withFailureHandler(e=>alert(e.message)).adminSetCommand(sessionToken,id,cmd);
+function command(id, cmd){
+  api('setCommand', {sessionToken, employeeId:id, command:cmd})
+    .done(function(result){ if(result && result.ok) refresh(); else alert((result&&result.error)||'Command failed'); })
+    .fail(function(xhr,status){ alert(apiError(xhr,status)); });
 }
 function addEmployee(){
-  const name=prompt('Employee name:');if(!name)return;
-  google.script.run.withSuccessHandler(x=>{
-    document.getElementById('newId').value=x.id;document.getElementById('newToken').value=x.token;
-    new bootstrap.Modal(document.getElementById('employeeModal')).show();refresh();
-  }).withFailureHandler(e=>alert(e.message)).adminCreateEmployee(sessionToken,name);
+  const name = prompt('Employee name:'); if(!name || !name.trim()) return;
+  api('createEmployee', {sessionToken, name:name.trim()})
+    .done(function(result){
+      if(!result || !result.ok || !result.employee){ alert((result&&result.error)||'Employee create failed'); return; }
+      $('#newId').val(result.employee.id); $('#newToken').val(result.employee.token);
+      new bootstrap.Modal(document.getElementById('employeeModal')).show(); refresh();
+    })
+    .fail(function(xhr,status){ alert(apiError(xhr,status)); });
 }
 function copyCredentials(){
-  const text='Employee ID: '+document.getElementById('newId').value+'\nToken: '+document.getElementById('newToken').value;
+  const text='Employee ID: '+$('#newId').val()+'\nToken: '+$('#newToken').val();
   navigator.clipboard.writeText(text).then(()=>alert('Copied')).catch(()=>prompt('Copy credentials:',text));
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
