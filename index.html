@@ -148,7 +148,8 @@
       }
       function apiError(xhr, status) {
         if (status === "timeout") return "API request timed out. Please try again.";
-        if (xhr && xhr.responseJSON && xhr.responseJSON.error) return xhr.responseJSON.error;
+        if (xhr && xhr.responseJSON && (xhr.responseJSON.error || xhr.responseJSON.message))
+          return xhr.responseJSON.error || xhr.responseJSON.message;
         return "API response नहीं मिला। अगर Browser Console में CORS error दिखे, तो Vercel Serverless Proxy जरूरी होगा.";
       }
       // Dashboard opens directly without a Developer Login panel.
