@@ -1,163 +1,254 @@
-<!DOCTYPE html>
+<!doctype html>
 <html>
-<head>
-  <base target="_self">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <style>
-    body{background:#f4f7fb;color:#172033;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
-    .top{background:#173b68;color:#fff}.card{border:1px solid #e5eaf1;border-radius:14px}
-    #map{height:430px;border-radius:12px;background:#e9eef5}
-    .table thead th{white-space:nowrap;background:#173b68;color:#fff;font-size:12px}
-    .muted{color:#6b778b}.token{word-break:break-all}
-  </style>
-</head>
-<body>
-<nav class="navbar top px-3 py-3"><span class="navbar-brand text-white fw-bold">Employee Live Location Dashboard</span><span class="small">Developer Panel</span></nav>
-<main class="container-fluid p-3 p-lg-4">
-  <section id="loginCard" class="card p-4 mx-auto mt-5" style="max-width:460px">
-    <h4 class="mb-2">Developer Login</h4><p class="muted small">Login using your Google Sheet Admin Users account.</p>
-    <input id="adminUsername" class="form-control mb-2" type="text" autocomplete="username" placeholder="Username">
-    <input id="adminPassword" class="form-control mb-3" type="password" autocomplete="current-password" placeholder="Password">
-    <button class="btn btn-primary w-100" onclick="login()">Open Dashboard</button>
-    <div id="loginError" class="text-danger small mt-2"></div>
-  </section>
-
-  <section id="dashboard" class="d-none">
-    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-      <div><h4 class="mb-1">Employee Tracking</h4><div class="muted small">Live locations refresh every 15 seconds while this dashboard is open.</div></div>
-      <button class="btn btn-success" onclick="addEmployee()">+ Add Employee</button>
-    </div>
-    <div class="row g-3 mb-3">
-      <div class="col-6 col-lg-3"><div class="card p-3"><div class="muted small">Total Employees</div><div class="fs-3 fw-bold" id="totalEmployees">0</div></div></div>
-      <div class="col-6 col-lg-3"><div class="card p-3"><div class="muted small">Tracking START</div><div class="fs-3 fw-bold text-success" id="activeEmployees">0</div></div></div>
-      <div class="col-12"><div class="card p-2"><div id="map"></div></div></div>
-    </div>
-    <div class="card p-3">
-      <div class="d-flex justify-content-between align-items-center mb-2"><h5 class="mb-0">Employees & Latest Activity</h5><button class="btn btn-outline-secondary btn-sm" onclick="refresh()">Refresh</button></div>
-      <div class="table-responsive"><table class="table table-hover align-middle mb-0">
-        <thead><tr><th>Employee</th><th>Command</th><th>Last Seen</th><th>Latitude</th><th>Longitude</th><th>Accuracy</th><th>Map</th><th>Control</th></tr></thead>
-        <tbody id="employeeRows"><tr><td colspan="8" class="text-center muted">Loading...</td></tr></tbody>
-      </table></div>
-    </div>
-    <p class="small muted mt-3">Note: Remote commands apply when the employee app can reach the server. Android permission revocation, Force Stop, device shutdown or uninstall can stop tracking.</p>
-  </section>
-</main>
-
-<div class="modal fade" id="employeeModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
-  <div class="modal-header"><h5 class="modal-title">New Employee Created</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
-  <div class="modal-body"><div class="alert alert-warning small">Copy the Employee ID and Token now. The token is shown only once.</div>
-    <div class="mb-2"><label class="form-label">Employee ID</label><input id="newId" class="form-control" readonly></div>
-    <div><label class="form-label">Activation Token</label><textarea id="newToken" class="form-control token" rows="3" readonly></textarea></div>
-  </div><div class="modal-footer"><button class="btn btn-outline-secondary" onclick="copyCredentials()">Copy ID + Token</button><button class="btn btn-primary" data-bs-dismiss="modal">Done</button></div>
-</div></div></div>
-<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script>
-const API_URL = "https://script.google.com/macros/s/AKfycbxT7F8xvoYyuTRpMEhAwsqTgJgq52geCtgoNtnKzCea3Reh4AzSUvrRDxoVj5nOthqX3w/exec";
-let sessionToken = "", map = null, markers = {}, refreshTimer = null;
-
-// All dashboard API calls use jQuery AJAX POST (form-urlencoded, no JSON preflight).
-function api(action, payload) {
-  return $.ajax({
-    url: API_URL,
-    method: "POST",
-    data: { action: action, payload: JSON.stringify(payload || {}) },
-    dataType: "json",
-    timeout: 30000
-  });
-}
-function apiError(xhr, status) {
-  if (status === "timeout") return "API request timed out. Please try again.";
-  if (xhr && xhr.responseJSON && xhr.responseJSON.error) return xhr.responseJSON.error;
-  return "API response नहीं मिला। अगर Browser Console में CORS error दिखे, तो Vercel Serverless Proxy जरूरी होगा.";
-}
-function login(){
-  const username = $('#adminUsername').val().trim();
-  const password = $('#adminPassword').val();
-  const $btn = $('#loginCard button');
-  $('#loginError').removeClass('text-danger text-success').addClass('text-muted').text('Checking login...');
-  $btn.prop('disabled', true).text('Please wait...');
-  api('login', {username, password})
-    .done(function(result){
-      if (!result || !result.ok || !result.token) {
-        $('#loginError').removeClass('text-muted').addClass('text-danger').text((result && result.message) || 'Invalid username or password');
-        return;
+  <head>
+    <base target="_self" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+      body {
+        background: #f4f7fb;
+        color: #172033;
+        font-family:
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
       }
-      sessionToken = result.token;
-      $('#adminPassword').val('');
-      $('#loginCard').addClass('d-none');
-      $('#dashboard').removeClass('d-none');
-      initMap(); refresh();
-      if (refreshTimer) clearInterval(refreshTimer);
-      refreshTimer = setInterval(refresh, 15000);
-    })
-    .fail(function(xhr, status){
-      $('#loginError').removeClass('text-muted').addClass('text-danger').text(apiError(xhr, status));
-    })
-    .always(function(){ $btn.prop('disabled', false).text('Open Dashboard'); });
-}
-function initMap(){
-  if (map) return;
-  map = L.map('map').setView([26.9124,75.7873],11);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
-  setTimeout(()=>map.invalidateSize(),300);
-}
-function refresh(){
-  if (!sessionToken) return;
-  api('dashboard', {sessionToken})
-    .done(function(result){
-      if (!result || !result.ok) { alert((result && result.error) || 'Unable to load dashboard'); return; }
-      const rows = result.employees || [];
-      $('#totalEmployees').text(rows.length);
-      $('#activeEmployees').text(rows.filter(x=>x.command==='START').length);
-      const $body = $('#employeeRows').empty();
-      const seen = {};
-      rows.forEach(function(x){
-        const coords = x.lat !== '' && x.lng !== '' && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lng));
-        const mapLink = coords ? `<a target="_blank" rel="noopener" href="${esc(x.mapsUrl)}">Open Map</a>` : '—';
-        const tr = `<tr>
+      .top {
+        background: #173b68;
+        color: #fff;
+      }
+      .card {
+        border: 1px solid #e5eaf1;
+        border-radius: 14px;
+      }
+      #map {
+        height: 430px;
+        border-radius: 12px;
+        background: #e9eef5;
+      }
+      .table thead th {
+        white-space: nowrap;
+        background: #173b68;
+        color: #fff;
+        font-size: 12px;
+      }
+      .muted {
+        color: #6b778b;
+      }
+      .token {
+        word-break: break-all;
+      }
+    </style>
+  </head>
+  <body>
+    <nav class="navbar top px-3 py-3">
+      <span class="navbar-brand text-white fw-bold">Employee Live Location Dashboard</span><span class="small">Developer Panel</span>
+    </nav>
+    <main class="container-fluid p-3 p-lg-4">
+      <section id="dashboard">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+          <div>
+            <h4 class="mb-1">Employee Tracking</h4>
+            <div class="muted small">Live locations refresh every 15 seconds while this dashboard is open.</div>
+          </div>
+          <button class="btn btn-success" onclick="addEmployee()">+ Add Employee</button>
+        </div>
+        <div class="row g-3 mb-3">
+          <div class="col-6 col-lg-3">
+            <div class="card p-3">
+              <div class="muted small">Total Employees</div>
+              <div class="fs-3 fw-bold" id="totalEmployees">0</div>
+            </div>
+          </div>
+          <div class="col-6 col-lg-3">
+            <div class="card p-3">
+              <div class="muted small">Tracking START</div>
+              <div class="fs-3 fw-bold text-success" id="activeEmployees">0</div>
+            </div>
+          </div>
+          <div class="col-12">
+            <div class="card p-2"><div id="map"></div></div>
+          </div>
+        </div>
+        <div class="card p-3">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h5 class="mb-0">Employees & Latest Activity</h5>
+            <button class="btn btn-outline-secondary btn-sm" onclick="refresh()">Refresh</button>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th>Command</th>
+                  <th>Last Seen</th>
+                  <th>Latitude</th>
+                  <th>Longitude</th>
+                  <th>Accuracy</th>
+                  <th>Map</th>
+                  <th>Control</th>
+                </tr>
+              </thead>
+              <tbody id="employeeRows">
+                <tr>
+                  <td colspan="8" class="text-center muted">Loading...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <p class="small muted mt-3">
+          Note: Remote commands apply when the employee app can reach the server. Android permission revocation, Force Stop, device shutdown or
+          uninstall can stop tracking.
+        </p>
+      </section>
+    </main>
+
+    <div class="modal fade" id="employeeModal" tabindex="-1">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title">New Employee Created</h5>
+            <button class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <div class="alert alert-warning small">Copy the Employee ID and Token now. The token is shown only once.</div>
+            <div class="mb-2"><label class="form-label">Employee ID</label><input id="newId" class="form-control" readonly /></div>
+            <div>
+              <label class="form-label">Activation Token</label><textarea id="newToken" class="form-control token" rows="3" readonly></textarea>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-outline-secondary" onclick="copyCredentials()">Copy ID + Token</button
+            ><button class="btn btn-primary" data-bs-dismiss="modal">Done</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+      const API_URL = "https://script.google.com/macros/s/AKfycbzrYJD-jks2757BMq-B22f1WI2rBfNDCHuOgDQPtOw7HE2nHqOrNyWSpjyZfubqeNKDrA/exec";
+      let map = null,
+        markers = {},
+        refreshTimer = null;
+
+      // All dashboard API calls use jQuery AJAX POST (form-urlencoded, no JSON preflight).
+      function api(action, payload) {
+        return $.ajax({
+          url: API_URL,
+          method: "POST",
+          data: { action: action, payload: JSON.stringify(payload || {}) },
+          dataType: "json",
+          timeout: 30000,
+        });
+      }
+      function apiError(xhr, status) {
+        if (status === "timeout") return "API request timed out. Please try again.";
+        if (xhr && xhr.responseJSON && xhr.responseJSON.error) return xhr.responseJSON.error;
+        return "API response नहीं मिला। अगर Browser Console में CORS error दिखे, तो Vercel Serverless Proxy जरूरी होगा.";
+      }
+      // Dashboard opens directly without a Developer Login panel.
+      $(function () {
+        initMap();
+        refresh();
+        refreshTimer = setInterval(refresh, 15000);
+      });
+
+      function initMap() {
+        if (map) return;
+        map = L.map("map").setView([26.9124, 75.7873], 11);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(map);
+        setTimeout(() => map.invalidateSize(), 300);
+      }
+      function refresh() {
+        api("dashboard", {})
+          .done(function (result) {
+            if (!result || !result.ok) {
+              alert((result && result.error) || "Unable to load dashboard");
+              return;
+            }
+            const rows = result.employees || [];
+            $("#totalEmployees").text(rows.length);
+            $("#activeEmployees").text(rows.filter((x) => x.command === "START").length);
+            const $body = $("#employeeRows").empty();
+            const seen = {};
+            rows.forEach(function (x) {
+              const coords = x.lat !== "" && x.lng !== "" && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lng));
+              const mapLink = coords ? `<a target="_blank" rel="noopener" href="${esc(x.mapsUrl)}">Open Map</a>` : "—";
+              const tr = `<tr>
           <td><b>${esc(x.name)}</b><div class="small muted">${esc(x.id)}</div></td>
-          <td><span class="badge ${x.command==='START'?'text-bg-success':'text-bg-secondary'}">${esc(x.command)}</span></td>
-          <td class="small">${x.lastSeen?new Date(x.lastSeen).toLocaleString():'Never'}</td>
-          <td>${coords?Number(x.lat).toFixed(6):'—'}</td><td>${coords?Number(x.lng).toFixed(6):'—'}</td>
-          <td>${coords?esc(x.accuracy)+' m':'—'}</td><td>${mapLink}</td>
+          <td><span class="badge ${x.command === "START" ? "text-bg-success" : "text-bg-secondary"}">${esc(x.command)}</span></td>
+          <td class="small">${x.lastSeen ? new Date(x.lastSeen).toLocaleString() : "Never"}</td>
+          <td>${coords ? Number(x.lat).toFixed(6) : "—"}</td><td>${coords ? Number(x.lng).toFixed(6) : "—"}</td>
+          <td>${coords ? esc(x.accuracy) + " m" : "—"}</td><td>${mapLink}</td>
           <td><div class="btn-group btn-group-sm"><button class="btn btn-outline-success" onclick="command('${esc(x.id)}','START')">Start</button><button class="btn btn-outline-danger" onclick="command('${esc(x.id)}','STOP')">Stop</button></div></td>
         </tr>`;
-        $body.append(tr);
-        if (coords) {
-          seen[x.id] = true; const ll=[Number(x.lat),Number(x.lng)];
-          if(markers[x.id]) markers[x.id].setLatLng(ll);
-          else markers[x.id]=L.marker(ll).addTo(map).bindPopup(esc(x.name)+' ('+esc(x.id)+')');
-        }
-      });
-      Object.keys(markers).forEach(id=>{ if(!seen[id]){ map.removeLayer(markers[id]); delete markers[id]; } });
-      if (!rows.length) $body.html('<tr><td colspan="8" class="text-center muted">No employees found.</td></tr>');
-      setTimeout(()=>map && map.invalidateSize(),100);
-    })
-    .fail(function(xhr,status){ $('#employeeRows').html(`<tr><td colspan="8" class="text-danger">${esc(apiError(xhr,status))}</td></tr>`); });
-}
-function command(id, cmd){
-  api('setCommand', {sessionToken, employeeId:id, command:cmd})
-    .done(function(result){ if(result && result.ok) refresh(); else alert((result&&result.error)||'Command failed'); })
-    .fail(function(xhr,status){ alert(apiError(xhr,status)); });
-}
-function addEmployee(){
-  const name = prompt('Employee name:'); if(!name || !name.trim()) return;
-  api('createEmployee', {sessionToken, name:name.trim()})
-    .done(function(result){
-      if(!result || !result.ok || !result.employee){ alert((result&&result.error)||'Employee create failed'); return; }
-      $('#newId').val(result.employee.id); $('#newToken').val(result.employee.token);
-      new bootstrap.Modal(document.getElementById('employeeModal')).show(); refresh();
-    })
-    .fail(function(xhr,status){ alert(apiError(xhr,status)); });
-}
-function copyCredentials(){
-  const text='Employee ID: '+$('#newId').val()+'\nToken: '+$('#newToken').val();
-  navigator.clipboard.writeText(text).then(()=>alert('Copied')).catch(()=>prompt('Copy credentials:',text));
-}
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-</script>
-</body></html>
+              $body.append(tr);
+              if (coords) {
+                seen[x.id] = true;
+                const ll = [Number(x.lat), Number(x.lng)];
+                if (markers[x.id]) markers[x.id].setLatLng(ll);
+                else
+                  markers[x.id] = L.marker(ll)
+                    .addTo(map)
+                    .bindPopup(esc(x.name) + " (" + esc(x.id) + ")");
+              }
+            });
+            Object.keys(markers).forEach((id) => {
+              if (!seen[id]) {
+                map.removeLayer(markers[id]);
+                delete markers[id];
+              }
+            });
+            if (!rows.length) $body.html('<tr><td colspan="8" class="text-center muted">No employees found.</td></tr>');
+            setTimeout(() => map && map.invalidateSize(), 100);
+          })
+          .fail(function (xhr, status) {
+            $("#employeeRows").html(`<tr><td colspan="8" class="text-danger">${esc(apiError(xhr, status))}</td></tr>`);
+          });
+      }
+      function command(id, cmd) {
+        api("setCommand", { employeeId: id, command: cmd })
+          .done(function (result) {
+            if (result && result.ok) refresh();
+            else alert((result && result.error) || "Command failed");
+          })
+          .fail(function (xhr, status) {
+            alert(apiError(xhr, status));
+          });
+      }
+      function addEmployee() {
+        const name = prompt("Employee name:");
+        if (!name || !name.trim()) return;
+        api("createEmployee", { name: name.trim() })
+          .done(function (result) {
+            if (!result || !result.ok || !result.employee) {
+              alert((result && result.error) || "Employee create failed");
+              return;
+            }
+            $("#newId").val(result.employee.id);
+            $("#newToken").val(result.employee.token);
+            new bootstrap.Modal(document.getElementById("employeeModal")).show();
+            refresh();
+          })
+          .fail(function (xhr, status) {
+            alert(apiError(xhr, status));
+          });
+      }
+      function copyCredentials() {
+        const text = "Employee ID: " + $("#newId").val() + "\nToken: " + $("#newToken").val();
+        navigator.clipboard
+          .writeText(text)
+          .then(() => alert("Copied"))
+          .catch(() => prompt("Copy credentials:", text));
+      }
+      function esc(s) {
+        return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+      }
+    </script>
+  </body>
+</html>
