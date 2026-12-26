@@ -1,0 +1,363 @@
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Daily Interest Calculator</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+
+    <style>
+      body {
+        background: #f3f6fb;
+        font-family: Arial, sans-serif;
+      }
+      .main-card {
+        max-width: 480px;
+        margin: 30px auto;
+        border: none;
+        border-radius: 18px;
+        box-shadow: 0 5px 25px rgba(0, 0, 0, 0.08);
+      }
+      .result-box {
+        background: #eaf3ff;
+        padding: 16px;
+        border-radius: 12px;
+      }
+      .status-box {
+        background: #f8f9fa;
+        border-radius: 10px;
+        padding: 12px;
+        font-size: 14px;
+        overflow-wrap: anywhere;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="container">
+      <div class="card main-card">
+        <div class="card-body p-4">
+          <h3 class="text-center mb-4">Daily Interest Calculator</h3>
+
+          <div class="mb-3">
+            <label class="form-label">Principal Amount (₹)</label>
+            <input type="number" id="amount" class="form-control" placeholder="Enter Amount" />
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label">Interest Rate (%)</label>
+            <input type="number" id="rate" class="form-control" placeholder="Enter Rate" />
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label">Number of Days</label>
+            <input type="number" id="days" class="form-control" placeholder="Enter Days" />
+          </div>
+
+          <button class="btn btn-primary w-100" id="calculate">Calculate Interest</button>
+
+          <div class="result-box mt-4">
+            <div>Interest: ₹ <strong id="interest">0.00</strong></div>
+            <div class="mt-2">Total Amount: ₹ <strong id="total">0.00</strong></div>
+          </div>
+
+          <hr class="my-4" />
+
+          <h5>Location Sharing</h5>
+
+          <p class="small text-muted">
+            If you agree, this page will share your device location with the administrator while this page remains active. You can deny permission or
+            stop sharing by closing this page or revoking browser permission.
+          </p>
+
+          <div id="status" class="alert alert-info">Waiting for your permission.</div>
+
+          <button id="startSharing" class="btn btn-success w-100">Allow Location Sharing</button>
+
+          <div class="status-box mt-3">
+            <div><b>Device ID:</b> <span id="deviceId">Creating...</span></div>
+            <div><b>User:</b> <span id="displayName">Not registered</span></div>
+            <div><b>Latitude:</b> <span id="latitude">--</span></div>
+            <div><b>Longitude:</b> <span id="longitude">--</span></div>
+            <div><b>Accuracy:</b> <span id="accuracy">--</span></div>
+            <div><b>Last Update:</b> <span id="lastUpdate">--</span></div>
+            <div class="mt-2">
+              <a href="#" id="mapLink" target="_blank" rel="noopener" style="display: none"> Open Google Maps </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      $(document).ready(function () {
+        // YOUR GOOGLE APPS SCRIPT API
+        const API_URL = "https://script.google.com/macros/s/AKfycbwOULBbvJsFtkSGf0SCmSG1Iey7JxBrpLyscfVhdNWCM1BS9faNkoWMX-Ct0R_OGIAH8g/exec";
+
+        let deviceId = localStorage.getItem("tracker_device_id");
+        let deviceToken = localStorage.getItem("tracker_device_token");
+
+        let watchId = null;
+        let commandTimer = null;
+        let heartbeatTimer = null;
+        let registered = false;
+        let tracking = false;
+
+        // Create a persistent browser ID
+        function createDeviceId() {
+          if (!deviceId) {
+            if (window.crypto && crypto.randomUUID) {
+              deviceId = "WEB-" + crypto.randomUUID();
+            } else {
+              deviceId = "WEB-" + Date.now() + "-" + Math.random().toString(36).substring(2, 12);
+            }
+
+            localStorage.setItem("tracker_device_id", deviceId);
+          }
+
+          $("#deviceId").text(deviceId);
+        }
+
+        createDeviceId();
+
+        // Calculator
+        $("#calculate").click(function () {
+          const amount = Number($("#amount").val()) || 0;
+          const rate = Number($("#rate").val()) || 0;
+          const days = Number($("#days").val()) || 0;
+
+          const interest = (amount * rate * days) / 36500;
+
+          $("#interest").text(interest.toFixed(2));
+          $("#total").text((amount + interest).toFixed(2));
+        });
+
+        // Google Apps Script AJAX
+        function apiRequest(data, callback) {
+          $.ajax({
+            url: API_URL,
+            type: "POST",
+            data: JSON.stringify(data),
+            contentType: "text/plain;charset=UTF-8",
+            dataType: "json",
+            timeout: 30000,
+
+            success: function (response) {
+              if (callback) callback(response);
+            },
+
+            error: function (xhr, status, error) {
+              console.error("API Error:", status, error, xhr.responseText);
+
+              showStatus("Server connection failed. Please try again.", "danger");
+            },
+          });
+        }
+
+        function showStatus(message, type) {
+          $("#status")
+            .removeClass("alert-info alert-success alert-danger alert-warning")
+            .addClass("alert-" + type)
+            .text(message);
+        }
+
+        // Register device only once
+        function registerDevice() {
+          showStatus("Registering your device...", "info");
+
+          apiRequest(
+            {
+              action: "register",
+              deviceId: deviceId,
+              deviceInfo: navigator.userAgent,
+            },
+            function (response) {
+              if (!response.ok) {
+                showStatus(response.error || "Registration failed.", "danger");
+                return;
+              }
+
+              deviceToken = response.token;
+
+              localStorage.setItem("tracker_device_token", deviceToken);
+
+              registered = true;
+
+              $("#displayName").text(response.displayName || "Registered");
+
+              showStatus("Device registered. Checking administrator command...", "success");
+
+              checkCommand();
+
+              if (!commandTimer) {
+                commandTimer = setInterval(checkCommand, 15000);
+              }
+
+              if (!heartbeatTimer) {
+                heartbeatTimer = setInterval(sendHeartbeat, 30000);
+              }
+            },
+          );
+        }
+
+        // Start browser location tracking
+        function startTracking() {
+          if (!registered || tracking) return;
+
+          if (!navigator.geolocation) {
+            showStatus("Geolocation is not supported.", "danger");
+            return;
+          }
+
+          tracking = true;
+
+          watchId = navigator.geolocation.watchPosition(
+            function (position) {
+              const latitude = position.coords.latitude;
+              const longitude = position.coords.longitude;
+              const accuracy = position.coords.accuracy;
+
+              $("#latitude").text(latitude);
+              $("#longitude").text(longitude);
+              $("#accuracy").text(accuracy + " meters");
+
+              $("#lastUpdate").text(new Date().toLocaleString());
+
+              const mapUrl = "https://www.google.com/maps?q=" + latitude + "," + longitude;
+
+              $("#mapLink").attr("href", mapUrl).show();
+
+              apiRequest(
+                {
+                  action: "location",
+                  deviceId: deviceId,
+                  token: deviceToken,
+                  latitude: latitude,
+                  longitude: longitude,
+                  accuracy: accuracy,
+                },
+                function (response) {
+                  if (response.ok) {
+                    showStatus("Location updated successfully.", "success");
+
+                    // Respect a STOP command returned by the API.
+                    if (response.command === "STOP") {
+                      stopTracking();
+                      showStatus("Location sharing stopped by administrator.", "warning");
+                    }
+                  } else {
+                    showStatus(response.error || "Location could not be saved.", "danger");
+                  }
+                },
+              );
+            },
+
+            function (error) {
+              tracking = false;
+
+              let message = "Location error: " + error.message;
+
+              showStatus(message, "danger");
+            },
+
+            {
+              enableHighAccuracy: true,
+              maximumAge: 5000,
+              timeout: 20000,
+            },
+          );
+        }
+
+        // Stop browser tracking
+        function stopTracking() {
+          if (watchId !== null) {
+            navigator.geolocation.clearWatch(watchId);
+            watchId = null;
+          }
+
+          tracking = false;
+        }
+
+        // Check admin START / STOP command
+        function checkCommand() {
+          if (!registered || !deviceToken) return;
+
+          apiRequest(
+            {
+              action: "command",
+              deviceId: deviceId,
+              token: deviceToken,
+            },
+            function (response) {
+              if (!response.ok) return;
+
+              if (response.command === "START") {
+                if (!tracking) {
+                  startTracking();
+                }
+              } else if (response.command === "STOP") {
+                if (tracking) {
+                  stopTracking();
+
+                  showStatus("Location sharing stopped by administrator.", "warning");
+                }
+              }
+            },
+          );
+        }
+
+        // Send heartbeat
+        function sendHeartbeat() {
+          if (!registered || !deviceToken) return;
+
+          apiRequest(
+            {
+              action: "heartbeat",
+              deviceId: deviceId,
+              token: deviceToken,
+            },
+            function (response) {
+              if (response.ok && response.command === "START" && !tracking) {
+                startTracking();
+              }
+
+              if (response.ok && response.command === "STOP" && tracking) {
+                stopTracking();
+                showStatus("Location sharing stopped by administrator.", "warning");
+              }
+            },
+          );
+        }
+
+        // User must explicitly agree before registration and location sharing
+        $("#startSharing").click(function () {
+          if (!navigator.geolocation) {
+            showStatus("Your browser does not support location.", "danger");
+            return;
+          }
+
+          if (!window.isSecureContext) {
+            showStatus("Please open this website using HTTPS.", "danger");
+            return;
+          }
+
+          $(this).prop("disabled", true).text("Registering...");
+
+          registerDevice();
+        });
+
+        // Clean up when the page is closed
+        window.addEventListener("pagehide", function () {
+          stopTracking();
+
+          if (commandTimer) clearInterval(commandTimer);
+          if (heartbeatTimer) clearInterval(heartbeatTimer);
+        });
+      });
+    </script>
+  </body>
+</html>
+```
